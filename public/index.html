@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KOSPI vs 연기금등 누적 순매수</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --kospi: #38bdf8;
+      --pension: #f59e0b;
+      --est: #10b981;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+    }
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.9rem;
+    }
+    input[type="date"], button {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 0.9rem;
+    }
+    button { cursor: pointer; }
+    button:hover { border-color: var(--kospi); }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .card-label {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .card-value {
+      font-size: 1.2rem;
+      font-weight: 600;
+    }
+    #chart, #chartReturn {
+      width: 100%;
+      height: 500px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    #chartReturn { margin-top: 16px; }
+    .status {
+      margin-top: 8px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      text-align: right;
+    }
+    footer {
+      margin-top: 20px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>KOSPI 지수 vs 연기금등 누적 순매수 (1D)</h1>
+      <div class="controls">
+        <label for="startDate">시작일</label>
+        <input id="startDate" type="date" value="2025-01-01" />
+        <button id="reloadBtn" type="button">적용</button>
+      </div>
+    </header>
+
+    <div class="stats">
+      <div class="card">
+        <div class="card-label">최근 거래일</div>
+        <div class="card-value" id="statDate">-</div>
+      </div>
+      <div class="card">
+        <div class="card-label">KOSPI 종가</div>
+        <div class="card-value" id="statKospi" style="color: var(--kospi);">-</div>
+      </div>
+      <div class="card">
+        <div class="card-label">연기금등 누적 순매수</div>
+        <div class="card-value" id="statCum" style="color: var(--pension);">-</div>
+      </div>
+      <div class="card">
+        <div class="card-label">연기금등 누적 수익률(추정)</div>
+        <div class="card-value" id="statEstReturn" style="color: var(--est);">-</div>
+      </div>
+    </div>
+
+    <div id="chart"></div>
+    <div id="chartReturn"></div>
+    <div class="status" id="status">데이터 불러오는 중...</div>
+    <footer>가공: 동이동순. 데이터원천: N이버</footer>
+  </div>
+
+  <script>
+    const chart = echarts.init(document.getElementById("chart"));
+    const chartReturn = echarts.init(document.getElementById("chartReturn"));
+    echarts.connect([chart, chartReturn]);
+    const startDateInput = document.getElementById("startDate");
+    const reloadBtn = document.getElementById("reloadBtn");
+    const statusEl = document.getElementById("status");
+    let cachedPayload = null;
+
+    const fmtNum = (v, digits = 2) =>
+      Number(v).toLocaleString("ko-KR", {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+      });
+
+    const fmtSignedEok = (v) => {
+      const sign = v > 0 ? "+" : "";
+      return `${sign}${fmtNum(v, 1)}억`;
+    };
+
+    const fmtSignedPct = (v) => {
+      const sign = v > 0 ? "+" : "";
+      return `${sign}${fmtNum(v, 2)}%`;
+    };
+
+    function computeFromStart(rawRows, startDate) {
+      const filtered = rawRows.filter((r) => r.date >= startDate);
+      let cum = 0;
+      let units = 0;
+      let grossBuy = 0;
+      let grossAbs = 0;
+      return filtered.map((r) => {
+        const pDaily = r.pension_daily;
+        const kospiVal = r.kospi;
+        cum = Math.round((cum + pDaily) * 100) / 100;
+        units += pDaily / kospiVal;
+        if (pDaily > 0) grossBuy += pDaily;
+        grossAbs += Math.abs(pDaily);
+        const pnl = Math.round((units * kospiVal - cum) * 100) / 100;
+        const denom = grossBuy > 0 ? grossBuy : grossAbs;
+        const estReturn = denom > 0 ? Math.round((pnl / denom) * 100 * 100) / 100 : 0;
+        return {
+          date: r.date,
+          kospi: kospiVal,
+          pension_daily: pDaily,
+          pension_cum: cum,
+          pension_pnl: pnl,
+          pension_est_return: estReturn,
+        };
+      });
+    }
+
+    function renderCharts(rows, updatedAt, startDate) {
+      if (!rows.length) {
+        statusEl.textContent = "오류: 해당 기간에 조회된 데이터가 없습니다.";
+        return;
+      }
+
+      const dates = rows.map((r) => r.date);
+      const kospi = rows.map((r) => r.kospi);
+      const pensionCum = rows.map((r) => r.pension_cum);
+      const pensionDaily = rows.map((r) => r.pension_daily);
+      const pensionPnl = rows.map((r) => r.pension_pnl);
+      const pensionEstReturn = rows.map((r) => r.pension_est_return);
+
+      const last = rows[rows.length - 1];
+      document.getElementById("statDate").textContent = last.date;
+      document.getElementById("statKospi").textContent = fmtNum(last.kospi, 2);
+      document.getElementById("statCum").textContent = fmtSignedEok(last.pension_cum);
+      document.getElementById("statEstReturn").textContent = fmtSignedPct(last.pension_est_return);
+
+      chart.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "cross" },
+          backgroundColor: "#0f172a",
+          borderColor: "#334155",
+          textStyle: { color: "#f1f5f9" },
+          formatter(params) {
+            const idx = params[0].dataIndex;
+            return [
+              `<div style="font-weight:600;margin-bottom:4px;">${dates[idx]}</div>`,
+              `<div><span style="color:#38bdf8;">●</span> KOSPI: <b>${fmtNum(kospi[idx], 2)}</b></div>`,
+              `<div><span style="color:#f59e0b;">●</span> 연기금등 누적: <b>${fmtSignedEok(pensionCum[idx])}</b></div>`,
+              `<div style="color:#94a3b8;margin-top:2px;">당일 순매수: ${fmtSignedEok(pensionDaily[idx])}</div>`,
+            ].join("");
+          },
+        },
+        legend: {
+          data: ["KOSPI", "연기금등 누적 순매수 (억원)"],
+          textStyle: { color: "#e2e8f0" },
+          top: 4,
+        },
+        grid: { left: 68, right: 80, top: 48, bottom: 72 },
+        xAxis: {
+          type: "category",
+          data: dates,
+          boundaryGap: false,
+          axisLine: { lineStyle: { color: "#475569" } },
+          axisLabel: { color: "#94a3b8" },
+        },
+        yAxis: [
+          {
+            type: "value",
+            name: "KOSPI",
+            scale: true,
+            nameTextStyle: { color: "#38bdf8" },
+            axisLabel: { color: "#94a3b8", formatter: (v) => fmtNum(v, 0) },
+            splitLine: { lineStyle: { color: "#334155", type: "dashed" } },
+          },
+          {
+            type: "value",
+            name: "연기금등 누적 (억원)",
+            scale: true,
+            nameTextStyle: { color: "#f59e0b" },
+            axisLabel: { color: "#94a3b8", formatter: (v) => `${fmtNum(v, 0)}억` },
+            splitLine: { show: false },
+          },
+        ],
+        dataZoom: [
+          { type: "inside", start: 0, end: 100 },
+          {
+            type: "slider",
+            height: 24,
+            bottom: 12,
+            borderColor: "#334155",
+            fillerColor: "rgba(56, 189, 248, 0.15)",
+            textStyle: { color: "#94a3b8" },
+          },
+        ],
+        series: [
+          {
+            name: "KOSPI",
+            type: "line",
+            yAxisIndex: 0,
+            data: kospi,
+            showSymbol: false,
+            lineStyle: { width: 2, color: "#38bdf8" },
+            itemStyle: { color: "#38bdf8" },
+          },
+          {
+            name: "연기금등 누적 순매수 (억원)",
+            type: "line",
+            yAxisIndex: 1,
+            data: pensionCum,
+            showSymbol: false,
+            lineStyle: { width: 2, color: "#f59e0b" },
+            itemStyle: { color: "#f59e0b" },
+            areaStyle: {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: "rgba(245, 158, 11, 0.20)" },
+                { offset: 1, color: "rgba(245, 158, 11, 0.0)" },
+              ]),
+            },
+          },
+        ],
+      });
+
+      chartReturn.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "cross" },
+          backgroundColor: "#0f172a",
+          borderColor: "#334155",
+          textStyle: { color: "#f1f5f9" },
+          formatter(params) {
+            const idx = params[0].dataIndex;
+            return [
+              `<div style="font-weight:600;margin-bottom:4px;">${dates[idx]}</div>`,
+              `<div><span style="color:#38bdf8;">●</span> KOSPI: <b>${fmtNum(kospi[idx], 2)}</b></div>`,
+              `<div><span style="color:#10b981;">●</span> 연기금등 누적 수익률(추정): <b>${fmtSignedPct(pensionEstReturn[idx])}</b></div>`,
+              `<div style="color:#94a3b8;margin-top:2px;">추정 평가손익: ${fmtSignedEok(pensionPnl[idx])}</div>`,
+            ].join("");
+          },
+        },
+        legend: {
+          data: ["KOSPI", "연기금등 누적 수익률(추정) (%)"],
+          textStyle: { color: "#e2e8f0" },
+          top: 4,
+        },
+        grid: { left: 68, right: 80, top: 48, bottom: 72 },
+        xAxis: {
+          type: "category",
+          data: dates,
+          boundaryGap: false,
+          axisLine: { lineStyle: { color: "#475569" } },
+          axisLabel: { color: "#94a3b8" },
+        },
+        yAxis: [
+          {
+            type: "value",
+            name: "KOSPI",
+            scale: true,
+            nameTextStyle: { color: "#38bdf8" },
+            axisLabel: { color: "#94a3b8", formatter: (v) => fmtNum(v, 0) },
+            splitLine: { lineStyle: { color: "#334155", type: "dashed" } },
+          },
+          {
+            type: "value",
+            name: "누적 수익률(추정) (%)",
+            scale: true,
+            nameTextStyle: { color: "#10b981" },
+            axisLabel: { color: "#94a3b8", formatter: (v) => `${fmtNum(v, 1)}%` },
+            splitLine: { show: false },
+          },
+        ],
+        dataZoom: [
+          { type: "inside", start: 0, end: 100 },
+          {
+            type: "slider",
+            height: 24,
+            bottom: 12,
+            borderColor: "#334155",
+            fillerColor: "rgba(16, 185, 129, 0.15)",
+            textStyle: { color: "#94a3b8" },
+          },
+        ],
+        series: [
+          {
+            name: "KOSPI",
+            type: "line",
+            yAxisIndex: 0,
+            data: kospi,
+            showSymbol: false,
+            lineStyle: { width: 2, color: "#38bdf8" },
+            itemStyle: { color: "#38bdf8" },
+          },
+          {
+            name: "연기금등 누적 수익률(추정) (%)",
+            type: "line",
+            yAxisIndex: 1,
+            data: pensionEstReturn,
+            showSymbol: false,
+            lineStyle: { width: 2, color: "#10b981" },
+            itemStyle: { color: "#10b981" },
+            areaStyle: {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: "rgba(16, 185, 129, 0.20)" },
+                { offset: 1, color: "rgba(16, 185, 129, 0.0)" },
+              ]),
+            },
+          },
+        ],
+      });
+
+      statusEl.textContent = `기준일: ${startDate} ~ ${last.date} (${rows.length}거래일) · 데이터 생성: ${updatedAt}`;
+    }
+
+    async function loadData() {
+      const startDate = startDateInput.value || "2025-01-01";
+      if (!cachedPayload) {
+        statusEl.textContent = "정적 데이터 불러오는 중...";
+        const loadingOpt = { text: "로딩 중...", color: "#38bdf8", textColor: "#f1f5f9", maskColor: "rgba(15,23,42,0.6)" };
+        chart.showLoading(loadingOpt);
+        chartReturn.showLoading(loadingOpt);
+        try {
+          const res = await fetch("./data.json", { cache: "no-cache" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          cachedPayload = await res.json();
+        } catch (err) {
+          statusEl.textContent = `오류: ${err.message}`;
+          chart.hideLoading();
+          chartReturn.hideLoading();
+          return;
+        }
+        chart.hideLoading();
+        chartReturn.hideLoading();
+      }
+
+      const rows = computeFromStart(cachedPayload.data || [], startDate);
+      renderCharts(rows, cachedPayload.updated_at || "-", startDate);
+    }
+
+    reloadBtn.addEventListener("click", loadData);
+    startDateInput.addEventListener("change", loadData);
+    window.addEventListener("resize", () => {
+      chart.resize();
+      chartReturn.resize();
+    });
+
+    loadData();
+  </script>
+</body>
+</html>
