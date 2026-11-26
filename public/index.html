@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KOSPI vs 연기금등 누적 순매수</title>
+  <title>KOSPI 수급 &amp; 글로벌 상관관계 대시보드</title>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
   <style>
     :root {
@@ -15,6 +15,8 @@
       --kospi: #38bdf8;
       --pension: #f59e0b;
       --est: #10b981;
+      --foreign: #fb7185;
+      --sox: #a78bfa;
     }
     * { box-sizing: border-box; }
     body {
@@ -34,7 +36,7 @@
       justify-content: space-between;
       align-items: center;
       gap: 12px;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
     h1 {
       margin: 0;
@@ -57,6 +59,30 @@
     }
     button { cursor: pointer; }
     button:hover { border-color: var(--kospi); }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 14px;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+    .tab-btn.active {
+      background: var(--panel);
+      color: var(--text);
+      border-color: var(--kospi);
+    }
+
     .stats {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -78,7 +104,8 @@
       font-size: 1.2rem;
       font-weight: 600;
     }
-    #chart, #chartReturn {
+
+    .chart-box {
       width: 100%;
       height: 500px;
       background: var(--panel);
@@ -86,7 +113,9 @@
       border-radius: 8px;
       padding: 12px;
     }
-    #chartReturn { margin-top: 16px; }
+    .chart-box + .chart-box {
+      margin-top: 16px;
+    }
     .status {
       margin-top: 8px;
       font-size: 0.8rem;
@@ -106,7 +135,7 @@
 <body>
   <div class="container">
     <header>
-      <h1>KOSPI 지수 vs 연기금등 누적 순매수 (1D)</h1>
+      <h1 id="pageTitle">KOSPI 지수 vs 연기금등 누적 순매수 (1D)</h1>
       <div class="controls">
         <label for="startDate">시작일</label>
         <input id="startDate" type="date" value="2025-01-01" />
@@ -114,38 +143,47 @@
       </div>
     </header>
 
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="pension" type="button">KOSPI vs 연기금등</button>
+      <button class="tab-btn" data-tab="foreign" type="button">KOSPI vs 외국인</button>
+      <button class="tab-btn" data-tab="sox" type="button">KOSPI vs SOX</button>
+    </nav>
+
     <div class="stats">
       <div class="card">
-        <div class="card-label">최근 거래일</div>
-        <div class="card-value" id="statDate">-</div>
+        <div class="card-label" id="label0">최근 거래일</div>
+        <div class="card-value" id="stat0">-</div>
       </div>
       <div class="card">
-        <div class="card-label">KOSPI 종가</div>
-        <div class="card-value" id="statKospi" style="color: var(--kospi);">-</div>
+        <div class="card-label" id="label1">KOSPI 종가</div>
+        <div class="card-value" id="stat1" style="color: var(--kospi);">-</div>
       </div>
       <div class="card">
-        <div class="card-label">연기금등 누적 순매수</div>
-        <div class="card-value" id="statCum" style="color: var(--pension);">-</div>
+        <div class="card-label" id="label2">연기금등 누적 순매수</div>
+        <div class="card-value" id="stat2" style="color: var(--pension);">-</div>
       </div>
       <div class="card">
-        <div class="card-label">연기금등 누적 수익률(추정)</div>
-        <div class="card-value" id="statEstReturn" style="color: var(--est);">-</div>
+        <div class="card-label" id="label3">연기금등 누적 수익률(추정)</div>
+        <div class="card-value" id="stat3" style="color: var(--est);">-</div>
       </div>
     </div>
 
-    <div id="chart"></div>
-    <div id="chartReturn"></div>
+    <div id="chartTop" class="chart-box"></div>
+    <div id="chartBottom" class="chart-box"></div>
     <div class="status" id="status">데이터 불러오는 중...</div>
     <footer>가공: 동이동순. 데이터원천: N이버</footer>
   </div>
 
   <script>
-    const chart = echarts.init(document.getElementById("chart"));
-    const chartReturn = echarts.init(document.getElementById("chartReturn"));
-    echarts.connect([chart, chartReturn]);
+    const chartTop = echarts.init(document.getElementById("chartTop"));
+    const chartBottom = echarts.init(document.getElementById("chartBottom"));
     const startDateInput = document.getElementById("startDate");
     const reloadBtn = document.getElementById("reloadBtn");
     const statusEl = document.getElementById("status");
+    const pageTitleEl = document.getElementById("pageTitle");
+    const tabBtns = document.querySelectorAll(".tab-btn");
+
+    let activeTab = "pension";
     let cachedPayload = null;
 
     const fmtNum = (v, digits = 2) =>
@@ -154,63 +192,107 @@
         maximumFractionDigits: digits,
       });
 
-    const fmtSignedEok = (v) => {
+    const fmtSigned = (v, digits = 2, suffix = "") => {
       const sign = v > 0 ? "+" : "";
-      return `${sign}${fmtNum(v, 1)}억`;
+      return `${sign}${fmtNum(v, digits)}${suffix}`;
     };
 
-    const fmtSignedPct = (v) => {
-      const sign = v > 0 ? "+" : "";
-      return `${sign}${fmtNum(v, 2)}%`;
-    };
+    const fmtSignedEok = (v) => fmtSigned(v, 1, "억");
+    const fmtSignedPct = (v) => fmtSigned(v, 2, "%");
 
-    function computeFromStart(rawRows, startDate) {
+    function quantile(sorted, q) {
+      const pos = (sorted.length - 1) * q;
+      const base = Math.floor(pos);
+      const rest = pos - base;
+      if (sorted[base + 1] !== undefined) {
+        return sorted[base] + rest * (sorted[base + 1] - sorted[base]);
+      }
+      return sorted[base];
+    }
+
+    function robustScale(values) {
+      if (!values.length) return [];
+      const sorted = [...values].sort((a, b) => a - b);
+      const median = quantile(sorted, 0.5);
+      const iqr = quantile(sorted, 0.75) - quantile(sorted, 0.25);
+      if (iqr === 0) return values.map(() => 0);
+      return values.map((v) => (v - median) / iqr);
+    }
+
+    function linearRegression(xs, ys) {
+      const n = xs.length;
+      if (n < 2) return { r: 0, slope: 0, intercept: 0, line: [] };
+      const meanX = xs.reduce((a, b) => a + b, 0) / n;
+      const meanY = ys.reduce((a, b) => a + b, 0) / n;
+      let num = 0;
+      let denX = 0;
+      let denY = 0;
+      for (let i = 0; i < n; i++) {
+        const dx = xs[i] - meanX;
+        const dy = ys[i] - meanY;
+        num += dx * dy;
+        denX += dx * dx;
+        denY += dy * dy;
+      }
+      const r = denX > 0 && denY > 0 ? num / Math.sqrt(denX * denY) : 0;
+      const slope = denX > 0 ? num / denX : 0;
+      const intercept = meanY - slope * meanX;
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      return {
+        r,
+        slope,
+        intercept,
+        line: [
+          [minX, slope * minX + intercept],
+          [maxX, slope * maxX + intercept],
+        ],
+      };
+    }
+
+    function computeDomesticFromStart(rawRows, startDate) {
       const filtered = rawRows.filter((r) => r.date >= startDate);
-      let cum = 0;
-      let units = 0;
-      let grossBuy = 0;
-      let grossAbs = 0;
+      let pCum = 0;
+      let pUnits = 0;
+      let pGrossBuy = 0;
+      let pGrossAbs = 0;
+      let fCum = 0;
       return filtered.map((r) => {
         const pDaily = r.pension_daily;
+        const fDaily = r.foreign_daily;
         const kospiVal = r.kospi;
-        cum = Math.round((cum + pDaily) * 100) / 100;
-        units += pDaily / kospiVal;
-        if (pDaily > 0) grossBuy += pDaily;
-        grossAbs += Math.abs(pDaily);
-        const pnl = Math.round((units * kospiVal - cum) * 100) / 100;
-        const denom = grossBuy > 0 ? grossBuy : grossAbs;
-        const estReturn = denom > 0 ? Math.round((pnl / denom) * 100 * 100) / 100 : 0;
+        pCum = Math.round((pCum + pDaily) * 100) / 100;
+        pUnits += pDaily / kospiVal;
+        if (pDaily > 0) pGrossBuy += pDaily;
+        pGrossAbs += Math.abs(pDaily);
+        const pPnl = Math.round((pUnits * kospiVal - pCum) * 100) / 100;
+        const denom = pGrossBuy > 0 ? pGrossBuy : pGrossAbs;
+        const pEstReturn = denom > 0 ? Math.round((pPnl / denom) * 100 * 100) / 100 : 0;
+        fCum = Math.round((fCum + fDaily) * 100) / 100;
         return {
           date: r.date,
           kospi: kospiVal,
           pension_daily: pDaily,
-          pension_cum: cum,
-          pension_pnl: pnl,
-          pension_est_return: estReturn,
+          pension_cum: pCum,
+          pension_pnl: pPnl,
+          pension_est_return: pEstReturn,
+          foreign_daily: fDaily,
+          foreign_cum: fCum,
         };
       });
     }
 
-    function renderCharts(rows, updatedAt, startDate) {
-      if (!rows.length) {
-        statusEl.textContent = "오류: 해당 기간에 조회된 데이터가 없습니다.";
-        return;
-      }
+    function setCards(items) {
+      items.forEach((item, idx) => {
+        document.getElementById(`label${idx}`).textContent = item.label;
+        const valEl = document.getElementById(`stat${idx}`);
+        valEl.textContent = item.value;
+        valEl.style.color = item.color || "var(--text)";
+      });
+    }
 
-      const dates = rows.map((r) => r.date);
-      const kospi = rows.map((r) => r.kospi);
-      const pensionCum = rows.map((r) => r.pension_cum);
-      const pensionDaily = rows.map((r) => r.pension_daily);
-      const pensionPnl = rows.map((r) => r.pension_pnl);
-      const pensionEstReturn = rows.map((r) => r.pension_est_return);
-
-      const last = rows[rows.length - 1];
-      document.getElementById("statDate").textContent = last.date;
-      document.getElementById("statKospi").textContent = fmtNum(last.kospi, 2);
-      document.getElementById("statCum").textContent = fmtSignedEok(last.pension_cum);
-      document.getElementById("statEstReturn").textContent = fmtSignedPct(last.pension_est_return);
-
-      chart.setOption({
+    function buildDualAxisOption({ dates, leftName, leftData, leftColor, rightName, rightData, rightColor, rightFmt, areaColor, tooltipFn }) {
+      return {
         backgroundColor: "transparent",
         tooltip: {
           trigger: "axis",
@@ -218,22 +300,14 @@
           backgroundColor: "#0f172a",
           borderColor: "#334155",
           textStyle: { color: "#f1f5f9" },
-          formatter(params) {
-            const idx = params[0].dataIndex;
-            return [
-              `<div style="font-weight:600;margin-bottom:4px;">${dates[idx]}</div>`,
-              `<div><span style="color:#38bdf8;">●</span> KOSPI: <b>${fmtNum(kospi[idx], 2)}</b></div>`,
-              `<div><span style="color:#f59e0b;">●</span> 연기금등 누적: <b>${fmtSignedEok(pensionCum[idx])}</b></div>`,
-              `<div style="color:#94a3b8;margin-top:2px;">당일 순매수: ${fmtSignedEok(pensionDaily[idx])}</div>`,
-            ].join("");
-          },
+          formatter: tooltipFn,
         },
         legend: {
-          data: ["KOSPI", "연기금등 누적 순매수 (억원)"],
+          data: [leftName, rightName],
           textStyle: { color: "#e2e8f0" },
           top: 4,
         },
-        grid: { left: 68, right: 80, top: 48, bottom: 72 },
+        grid: { left: 68, right: 82, top: 48, bottom: 72 },
         xAxis: {
           type: "category",
           data: dates,
@@ -244,18 +318,18 @@
         yAxis: [
           {
             type: "value",
-            name: "KOSPI",
+            name: leftName,
             scale: true,
-            nameTextStyle: { color: "#38bdf8" },
+            nameTextStyle: { color: leftColor },
             axisLabel: { color: "#94a3b8", formatter: (v) => fmtNum(v, 0) },
             splitLine: { lineStyle: { color: "#334155", type: "dashed" } },
           },
           {
             type: "value",
-            name: "연기금등 누적 (억원)",
+            name: rightName,
             scale: true,
-            nameTextStyle: { color: "#f59e0b" },
-            axisLabel: { color: "#94a3b8", formatter: (v) => `${fmtNum(v, 0)}억` },
+            nameTextStyle: { color: rightColor },
+            axisLabel: { color: "#94a3b8", formatter: rightFmt },
             splitLine: { show: false },
           },
         ],
@@ -272,153 +346,371 @@
         ],
         series: [
           {
-            name: "KOSPI",
+            name: leftName,
             type: "line",
             yAxisIndex: 0,
-            data: kospi,
+            data: leftData,
             showSymbol: false,
-            lineStyle: { width: 2, color: "#38bdf8" },
-            itemStyle: { color: "#38bdf8" },
+            lineStyle: { width: 2, color: leftColor },
+            itemStyle: { color: leftColor },
           },
           {
-            name: "연기금등 누적 순매수 (억원)",
+            name: rightName,
             type: "line",
             yAxisIndex: 1,
-            data: pensionCum,
+            data: rightData,
             showSymbol: false,
-            lineStyle: { width: 2, color: "#f59e0b" },
-            itemStyle: { color: "#f59e0b" },
-            areaStyle: {
-              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                { offset: 0, color: "rgba(245, 158, 11, 0.20)" },
-                { offset: 1, color: "rgba(245, 158, 11, 0.0)" },
-              ]),
-            },
+            lineStyle: { width: 2, color: rightColor },
+            itemStyle: { color: rightColor },
+            ...(areaColor
+              ? {
+                  areaStyle: {
+                    color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                      { offset: 0, color: areaColor },
+                      { offset: 1, color: "rgba(0, 0, 0, 0)" },
+                    ]),
+                  },
+                }
+              : {}),
           },
         ],
-      });
+      };
+    }
 
-      chartReturn.setOption({
+    function buildScatterOption({ title, xName, yName, points, pointColor, reg, tooltipFn, xFmt }) {
+      return {
         backgroundColor: "transparent",
+        title: {
+          text: `${title}  (Pearson r = ${fmtSigned(reg.r, 4)})`,
+          left: "center",
+          top: 6,
+          textStyle: { color: "#e2e8f0", fontSize: 14, fontWeight: 600 },
+        },
         tooltip: {
-          trigger: "axis",
-          axisPointer: { type: "cross" },
+          trigger: "item",
           backgroundColor: "#0f172a",
           borderColor: "#334155",
           textStyle: { color: "#f1f5f9" },
-          formatter(params) {
-            const idx = params[0].dataIndex;
-            return [
-              `<div style="font-weight:600;margin-bottom:4px;">${dates[idx]}</div>`,
-              `<div><span style="color:#38bdf8;">●</span> KOSPI: <b>${fmtNum(kospi[idx], 2)}</b></div>`,
-              `<div><span style="color:#10b981;">●</span> 연기금등 누적 수익률(추정): <b>${fmtSignedPct(pensionEstReturn[idx])}</b></div>`,
-              `<div style="color:#94a3b8;margin-top:2px;">추정 평가손익: ${fmtSignedEok(pensionPnl[idx])}</div>`,
-            ].join("");
-          },
+          formatter: tooltipFn,
         },
-        legend: {
-          data: ["KOSPI", "연기금등 누적 수익률(추정) (%)"],
-          textStyle: { color: "#e2e8f0" },
-          top: 4,
-        },
-        grid: { left: 68, right: 80, top: 48, bottom: 72 },
+        grid: { left: 68, right: 40, top: 52, bottom: 52 },
         xAxis: {
-          type: "category",
-          data: dates,
-          boundaryGap: false,
+          type: "value",
+          name: xName,
+          nameLocation: "middle",
+          nameGap: 30,
+          nameTextStyle: { color: "#cbd5e1" },
+          scale: true,
           axisLine: { lineStyle: { color: "#475569" } },
-          axisLabel: { color: "#94a3b8" },
+          axisLabel: { color: "#94a3b8", formatter: xFmt },
+          splitLine: { lineStyle: { color: "#334155", type: "dashed" } },
         },
-        yAxis: [
-          {
-            type: "value",
-            name: "KOSPI",
-            scale: true,
-            nameTextStyle: { color: "#38bdf8" },
-            axisLabel: { color: "#94a3b8", formatter: (v) => fmtNum(v, 0) },
-            splitLine: { lineStyle: { color: "#334155", type: "dashed" } },
-          },
-          {
-            type: "value",
-            name: "누적 수익률(추정) (%)",
-            scale: true,
-            nameTextStyle: { color: "#10b981" },
-            axisLabel: { color: "#94a3b8", formatter: (v) => `${fmtNum(v, 1)}%` },
-            splitLine: { show: false },
-          },
-        ],
-        dataZoom: [
-          { type: "inside", start: 0, end: 100 },
-          {
-            type: "slider",
-            height: 24,
-            bottom: 12,
-            borderColor: "#334155",
-            fillerColor: "rgba(16, 185, 129, 0.15)",
-            textStyle: { color: "#94a3b8" },
-          },
-        ],
+        yAxis: {
+          type: "value",
+          name: yName,
+          nameTextStyle: { color: "#cbd5e1" },
+          scale: true,
+          axisLine: { lineStyle: { color: "#475569" } },
+          axisLabel: { color: "#94a3b8", formatter: (v) => `${fmtNum(v, 1)}%` },
+          splitLine: { lineStyle: { color: "#334155", type: "dashed" } },
+        },
         series: [
           {
-            name: "KOSPI",
-            type: "line",
-            yAxisIndex: 0,
-            data: kospi,
-            showSymbol: false,
-            lineStyle: { width: 2, color: "#38bdf8" },
-            itemStyle: { color: "#38bdf8" },
+            name: "Daily Observation",
+            type: "scatter",
+            symbolSize: 6,
+            data: points,
+            itemStyle: { color: pointColor, opacity: 0.7 },
           },
           {
-            name: "연기금등 누적 수익률(추정) (%)",
+            name: "Linear Fit",
             type: "line",
-            yAxisIndex: 1,
-            data: pensionEstReturn,
+            data: reg.line,
             showSymbol: false,
-            lineStyle: { width: 2, color: "#10b981" },
-            itemStyle: { color: "#10b981" },
-            areaStyle: {
-              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                { offset: 0, color: "rgba(16, 185, 129, 0.20)" },
-                { offset: 1, color: "rgba(16, 185, 129, 0.0)" },
-              ]),
-            },
+            silent: true,
+            lineStyle: { color: "#f8fafc", width: 2, type: "dashed" },
           },
         ],
-      });
+      };
+    }
 
-      statusEl.textContent = `기준일: ${startDate} ~ ${last.date} (${rows.length}거래일) · 데이터 생성: ${updatedAt}`;
+    function renderActiveTab() {
+      if (!cachedPayload) return;
+      const startDate = startDateInput.value || "2025-01-01";
+      const rows = computeDomesticFromStart(cachedPayload.data || [], startDate);
+      const soxRows = (cachedPayload.sox_data || []).filter((r) => r.date >= startDate);
+      const updatedAt = cachedPayload.updated_at || "-";
+
+      echarts.disconnect();
+      chartTop.clear();
+      chartBottom.clear();
+
+      if (activeTab === "pension") {
+        pageTitleEl.textContent = "KOSPI 지수 vs 연기금등 누적 순매수 (1D)";
+        if (!rows.length) {
+          statusEl.textContent = "오류: 해당 기간에 조회된 데이터가 없습니다.";
+          return;
+        }
+        const dates = rows.map((r) => r.date);
+        const kospi = rows.map((r) => r.kospi);
+        const pCum = rows.map((r) => r.pension_cum);
+        const pDaily = rows.map((r) => r.pension_daily);
+        const pPnl = rows.map((r) => r.pension_pnl);
+        const pRet = rows.map((r) => r.pension_est_return);
+        const last = rows[rows.length - 1];
+
+        setCards([
+          { label: "최근 거래일", value: last.date },
+          { label: "KOSPI 종가", value: fmtNum(last.kospi, 2), color: "var(--kospi)" },
+          { label: "연기금등 누적 순매수", value: fmtSignedEok(last.pension_cum), color: "var(--pension)" },
+          { label: "연기금등 누적 수익률(추정)", value: fmtSignedPct(last.pension_est_return), color: "var(--est)" },
+        ]);
+
+        echarts.connect([chartTop, chartBottom]);
+        chartTop.setOption(
+          buildDualAxisOption({
+            dates,
+            leftName: "KOSPI",
+            leftData: kospi,
+            leftColor: "#38bdf8",
+            rightName: "연기금등 누적 순매수 (억원)",
+            rightData: pCum,
+            rightColor: "#f59e0b",
+            rightFmt: (v) => `${fmtNum(v, 0)}억`,
+            areaColor: "rgba(245, 158, 11, 0.20)",
+            tooltipFn(params) {
+              const idx = params[0].dataIndex;
+              return [
+                `<div style="font-weight:600;margin-bottom:4px;">${dates[idx]}</div>`,
+                `<div><span style="color:#38bdf8;">●</span> KOSPI: <b>${fmtNum(kospi[idx], 2)}</b></div>`,
+                `<div><span style="color:#f59e0b;">●</span> 연기금등 누적: <b>${fmtSignedEok(pCum[idx])}</b></div>`,
+                `<div style="color:#94a3b8;margin-top:2px;">당일 순매수: ${fmtSignedEok(pDaily[idx])}</div>`,
+              ].join("");
+            },
+          }),
+        );
+        chartBottom.setOption(
+          buildDualAxisOption({
+            dates,
+            leftName: "KOSPI",
+            leftData: kospi,
+            leftColor: "#38bdf8",
+            rightName: "연기금등 누적 수익률(추정) (%)",
+            rightData: pRet,
+            rightColor: "#10b981",
+            rightFmt: (v) => `${fmtNum(v, 1)}%`,
+            areaColor: "rgba(16, 185, 129, 0.20)",
+            tooltipFn(params) {
+              const idx = params[0].dataIndex;
+              return [
+                `<div style="font-weight:600;margin-bottom:4px;">${dates[idx]}</div>`,
+                `<div><span style="color:#38bdf8;">●</span> KOSPI: <b>${fmtNum(kospi[idx], 2)}</b></div>`,
+                `<div><span style="color:#10b981;">●</span> 연기금등 누적 수익률(추정): <b>${fmtSignedPct(pRet[idx])}</b></div>`,
+                `<div style="color:#94a3b8;margin-top:2px;">추정 평가손익: ${fmtSignedEok(pPnl[idx])}</div>`,
+              ].join("");
+            },
+          }),
+        );
+        statusEl.textContent = `기준일: ${startDate} ~ ${last.date} (${rows.length}거래일) · 데이터 생성: ${updatedAt}`;
+        return;
+      }
+
+      if (activeTab === "foreign") {
+        pageTitleEl.textContent = "KOSPI 지수 vs 외국인 누적 순매수 & 일별 상관관계 (1D)";
+        if (rows.length < 2) {
+          statusEl.textContent = "오류: 상관관계 계산을 위한 데이터가 부족합니다.";
+          return;
+        }
+        const dates = rows.map((r) => r.date);
+        const kospi = rows.map((r) => r.kospi);
+        const fCum = rows.map((r) => r.foreign_cum);
+        const fDaily = rows.map((r) => r.foreign_daily);
+
+        const scatterDates = [];
+        const rawForeignForRet = [];
+        const kospiReturns = [];
+        for (let i = 1; i < rows.length; i++) {
+          scatterDates.push(rows[i].date);
+          rawForeignForRet.push(rows[i].foreign_daily);
+          kospiReturns.push(((rows[i].kospi / rows[i - 1].kospi) - 1) * 100);
+        }
+        const scaledForeign = robustScale(rawForeignForRet);
+        const reg = linearRegression(scaledForeign, kospiReturns);
+        const points = scatterDates.map((d, i) => [
+          scaledForeign[i],
+          kospiReturns[i],
+          d,
+          rawForeignForRet[i],
+        ]);
+        const last = rows[rows.length - 1];
+
+        setCards([
+          { label: "최근 거래일", value: last.date },
+          { label: "KOSPI 종가", value: fmtNum(last.kospi, 2), color: "var(--kospi)" },
+          { label: "외국인 누적 순매수", value: fmtSignedEok(last.foreign_cum), color: "var(--foreign)" },
+          { label: "동시 상관계수 (Pearson r)", value: fmtSigned(reg.r, 4), color: "var(--est)" },
+        ]);
+
+        chartTop.setOption(
+          buildDualAxisOption({
+            dates,
+            leftName: "KOSPI",
+            leftData: kospi,
+            leftColor: "#38bdf8",
+            rightName: "외국인 누적 순매수 (억원)",
+            rightData: fCum,
+            rightColor: "#fb7185",
+            rightFmt: (v) => `${fmtNum(v, 0)}억`,
+            areaColor: "rgba(251, 113, 133, 0.20)",
+            tooltipFn(params) {
+              const idx = params[0].dataIndex;
+              return [
+                `<div style="font-weight:600;margin-bottom:4px;">${dates[idx]}</div>`,
+                `<div><span style="color:#38bdf8;">●</span> KOSPI: <b>${fmtNum(kospi[idx], 2)}</b></div>`,
+                `<div><span style="color:#fb7185;">●</span> 외국인 누적: <b>${fmtSignedEok(fCum[idx])}</b></div>`,
+                `<div style="color:#94a3b8;margin-top:2px;">당일 순매수: ${fmtSignedEok(fDaily[idx])}</div>`,
+              ].join("");
+            },
+          }),
+        );
+
+        chartBottom.setOption(
+          buildScatterOption({
+            title: "Concurrent Correlation: 외국인 일별 순매수 (Robust Scaled) vs KOSPI 일간 수익률",
+            xName: "외국인 일별 순매수 (Robust Scaled: (x - median) / IQR)",
+            yName: "KOSPI Daily Return (%)",
+            points,
+            pointColor: "#fb7185",
+            reg,
+            xFmt: (v) => fmtNum(v, 1),
+            tooltipFn(param) {
+              const [xVal, yVal, d, rawEok] = param.data;
+              return [
+                `<div style="font-weight:600;margin-bottom:4px;">${d}</div>`,
+                `<div>외국인 순매수 (Robust): <b>${fmtSigned(xVal, 2)}</b></div>`,
+                `<div style="color:#94a3b8;">외국인 순매수 (원값): ${fmtSignedEok(rawEok)}</div>`,
+                `<div>KOSPI Daily Return: <b>${fmtSignedPct(yVal)}</b></div>`,
+              ].join("");
+            },
+          }),
+        );
+        statusEl.textContent = `기준일: ${startDate} ~ ${last.date} (${rows.length}거래일, 상관계수 표본 ${scatterDates.length}일) · 데이터 생성: ${updatedAt}`;
+        return;
+      }
+
+      if (activeTab === "sox") {
+        pageTitleEl.textContent = "KOSPI 지수 vs SOX (필라델피아 반도체) & 일간 수익률 상관관계 (1D)";
+        if (soxRows.length < 2) {
+          statusEl.textContent = "오류: SOX 비교 데이터가 부족합니다.";
+          return;
+        }
+        const dates = soxRows.map((r) => r.date);
+        const soxDates = soxRows.map((r) => r.sox_date);
+        const kospi = soxRows.map((r) => r.kospi);
+        const sox = soxRows.map((r) => r.sox);
+
+        const scatterDates = [];
+        const scatterSoxDates = [];
+        const soxReturns = [];
+        const kospiReturns = [];
+        for (let i = 1; i < soxRows.length; i++) {
+          scatterDates.push(soxRows[i].date);
+          scatterSoxDates.push(soxRows[i].sox_date);
+          soxReturns.push(((soxRows[i].sox / soxRows[i - 1].sox) - 1) * 100);
+          kospiReturns.push(((soxRows[i].kospi / soxRows[i - 1].kospi) - 1) * 100);
+        }
+        const reg = linearRegression(soxReturns, kospiReturns);
+        const points = scatterDates.map((d, i) => [soxReturns[i], kospiReturns[i], d, scatterSoxDates[i]]);
+        const last = soxRows[soxRows.length - 1];
+
+        setCards([
+          { label: "최근 거래일 (KR)", value: last.date },
+          { label: "KOSPI 종가", value: fmtNum(last.kospi, 2), color: "var(--kospi)" },
+          { label: `SOX 직전 종가 (${last.sox_date})`, value: fmtNum(last.sox, 2), color: "var(--sox)" },
+          { label: "동시 상관계수 (Pearson r)", value: fmtSigned(reg.r, 4), color: "var(--est)" },
+        ]);
+
+        chartTop.setOption(
+          buildDualAxisOption({
+            dates,
+            leftName: "KOSPI",
+            leftData: kospi,
+            leftColor: "#38bdf8",
+            rightName: "SOX (직전 미국 장마감)",
+            rightData: sox,
+            rightColor: "#a78bfa",
+            rightFmt: (v) => fmtNum(v, 0),
+            areaColor: null,
+            tooltipFn(params) {
+              const idx = params[0].dataIndex;
+              return [
+                `<div style="font-weight:600;margin-bottom:4px;">KR ${dates[idx]} (US ${soxDates[idx]})</div>`,
+                `<div><span style="color:#38bdf8;">●</span> KOSPI: <b>${fmtNum(kospi[idx], 2)}</b></div>`,
+                `<div><span style="color:#a78bfa;">●</span> SOX: <b>${fmtNum(sox[idx], 2)}</b></div>`,
+              ].join("");
+            },
+          }),
+        );
+
+        chartBottom.setOption(
+          buildScatterOption({
+            title: "Lead-Lag Correlation: SOX 직전 일간 수익률 vs KOSPI 당일 일간 수익률",
+            xName: "SOX Daily Return (%) [직전 US 종가 기준]",
+            yName: "KOSPI Daily Return (%)",
+            points,
+            pointColor: "#a78bfa",
+            reg,
+            xFmt: (v) => `${fmtNum(v, 1)}%`,
+            tooltipFn(param) {
+              const [xVal, yVal, d, sd] = param.data;
+              return [
+                `<div style="font-weight:600;margin-bottom:4px;">KR ${d} ← US ${sd}</div>`,
+                `<div>SOX Daily Return: <b>${fmtSignedPct(xVal)}</b></div>`,
+                `<div>KOSPI Daily Return: <b>${fmtSignedPct(yVal)}</b></div>`,
+              ].join("");
+            },
+          }),
+        );
+        statusEl.textContent = `기준일: ${dates[0]} ~ ${last.date} (${soxRows.length}거래일, 상관계수 표본 ${scatterDates.length}일) · 데이터 생성: ${updatedAt}`;
+      }
     }
 
     async function loadData() {
-      const startDate = startDateInput.value || "2025-01-01";
       if (!cachedPayload) {
         statusEl.textContent = "정적 데이터 불러오는 중...";
         const loadingOpt = { text: "로딩 중...", color: "#38bdf8", textColor: "#f1f5f9", maskColor: "rgba(15,23,42,0.6)" };
-        chart.showLoading(loadingOpt);
-        chartReturn.showLoading(loadingOpt);
+        chartTop.showLoading(loadingOpt);
+        chartBottom.showLoading(loadingOpt);
         try {
           const res = await fetch("./data.json", { cache: "no-cache" });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           cachedPayload = await res.json();
         } catch (err) {
           statusEl.textContent = `오류: ${err.message}`;
-          chart.hideLoading();
-          chartReturn.hideLoading();
+          chartTop.hideLoading();
+          chartBottom.hideLoading();
           return;
         }
-        chart.hideLoading();
-        chartReturn.hideLoading();
+        chartTop.hideLoading();
+        chartBottom.hideLoading();
       }
-
-      const rows = computeFromStart(cachedPayload.data || [], startDate);
-      renderCharts(rows, cachedPayload.updated_at || "-", startDate);
+      renderActiveTab();
     }
+
+    tabBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        tabBtns.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeTab = btn.dataset.tab;
+        renderActiveTab();
+      });
+    });
 
     reloadBtn.addEventListener("click", loadData);
     startDateInput.addEventListener("change", loadData);
     window.addEventListener("resize", () => {
-      chart.resize();
-      chartReturn.resize();
+      chartTop.resize();
+      chartBottom.resize();
     });
 
     loadData();
