@@ -147,6 +147,7 @@
       <button class="tab-btn active" data-tab="pension" type="button">KOSPI vs 연기금등</button>
       <button class="tab-btn" data-tab="foreign" type="button">KOSPI vs 외국인</button>
       <button class="tab-btn" data-tab="sox" type="button">KOSPI vs SOX</button>
+      <button class="tab-btn" data-tab="marcap" type="button">삼전·하이닉스 비중</button>
     </nav>
 
     <div class="stats">
@@ -672,6 +673,163 @@
           }),
         );
         statusEl.textContent = `기준일: ${dates[0]} ~ ${last.date} (${soxRows.length}거래일, 상관계수 표본 ${scatterDates.length}일) · 데이터 생성: ${updatedAt}`;
+        return;
+      }
+
+      if (activeTab === "marcap") {
+        pageTitleEl.textContent = "KOSPI 전체 시가총액 대비 삼성전자·SK하이닉스 비중 (1D)";
+        const marcapRows = (cachedPayload.marcap_data || []).filter((r) => r.date >= startDate);
+        if (!marcapRows.length) {
+          statusEl.textContent = "오류: 해당 기간의 시가총액 비중 데이터가 없습니다.";
+          return;
+        }
+        const dates = marcapRows.map((r) => r.date);
+        const last = marcapRows[marcapRows.length - 1];
+
+        setCards([
+          { label: `최근 기준일 (KOSPI ${fmtNum(last.kospi_tril, 1)}조)`, value: last.date },
+          { label: "삼성전자 합계 (005930+005935)", value: `${fmtNum(last.samsung, 2)}%`, color: "#38bdf8" },
+          { label: "하이닉스+스퀘어 (000660+402340)", value: `${fmtNum(last.hynix_sq, 2)}%`, color: "#f59e0b" },
+          { label: "삼전닉스 합산 비중", value: `${fmtNum(last.combined, 2)}%`, color: "#10b981" },
+        ]);
+
+        echarts.connect([chartTop, chartBottom]);
+        chartTop.setOption({
+          backgroundColor: "transparent",
+          tooltip: {
+            trigger: "axis",
+            axisPointer: { type: "cross" },
+            backgroundColor: "#0f172a",
+            borderColor: "#334155",
+            textStyle: { color: "#f1f5f9" },
+            valueFormatter: (v) => `${fmtNum(v, 2)}%`,
+          },
+          legend: {
+            data: ["삼성전자 합계", "하이닉스+스퀘어 합계", "삼전닉스 합계"],
+            textStyle: { color: "#e2e8f0" },
+            top: 4,
+          },
+          grid: { left: 60, right: 24, top: 48, bottom: 72 },
+          xAxis: {
+            type: "category",
+            data: dates,
+            boundaryGap: false,
+            axisLine: { lineStyle: { color: "#475569" } },
+            axisLabel: { color: "#94a3b8" },
+          },
+          yAxis: {
+            type: "value",
+            axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` },
+            splitLine: { lineStyle: { color: "rgba(148,163,184,0.12)" } },
+          },
+          dataZoom: [
+            { type: "inside", start: 0, end: 100 },
+            { type: "slider", height: 22, bottom: 10, borderColor: "#334155", textStyle: { color: "#94a3b8" } },
+          ],
+          series: [
+            {
+              name: "삼성전자 합계",
+              type: "line",
+              stack: "share",
+              showSymbol: false,
+              smooth: false,
+              lineStyle: { width: 1.5, color: "#38bdf8" },
+              areaStyle: { color: "rgba(56,189,248,0.28)" },
+              itemStyle: { color: "#38bdf8" },
+              data: marcapRows.map((r) => r.samsung),
+            },
+            {
+              name: "하이닉스+스퀘어 합계",
+              type: "line",
+              stack: "share",
+              showSymbol: false,
+              smooth: false,
+              lineStyle: { width: 1.5, color: "#f59e0b" },
+              areaStyle: { color: "rgba(245,158,11,0.28)" },
+              itemStyle: { color: "#f59e0b" },
+              data: marcapRows.map((r) => r.hynix_sq),
+            },
+            {
+              name: "삼전닉스 합계",
+              type: "line",
+              showSymbol: false,
+              smooth: false,
+              lineStyle: { width: 2.2, color: "#10b981" },
+              itemStyle: { color: "#10b981" },
+              data: marcapRows.map((r) => r.combined),
+            },
+          ],
+        });
+
+        chartBottom.setOption({
+          backgroundColor: "transparent",
+          tooltip: {
+            trigger: "axis",
+            axisPointer: { type: "cross" },
+            backgroundColor: "#0f172a",
+            borderColor: "#334155",
+            textStyle: { color: "#f1f5f9" },
+            valueFormatter: (v) => `${fmtNum(v, 2)}%`,
+          },
+          legend: {
+            data: ["삼성전자 (005930)", "삼성전자우 (005935)", "SK하이닉스 (000660)", "SK스퀘어 (402340)"],
+            textStyle: { color: "#e2e8f0" },
+            top: 4,
+          },
+          grid: { left: 60, right: 24, top: 48, bottom: 72 },
+          xAxis: {
+            type: "category",
+            data: dates,
+            boundaryGap: false,
+            axisLine: { lineStyle: { color: "#475569" } },
+            axisLabel: { color: "#94a3b8" },
+          },
+          yAxis: {
+            type: "value",
+            axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` },
+            splitLine: { lineStyle: { color: "rgba(148,163,184,0.12)" } },
+          },
+          dataZoom: [
+            { type: "inside", start: 0, end: 100 },
+            { type: "slider", height: 22, bottom: 10, borderColor: "#334155", textStyle: { color: "#94a3b8" } },
+          ],
+          series: [
+            {
+              name: "삼성전자 (005930)",
+              type: "line",
+              showSymbol: false,
+              lineStyle: { width: 2, color: "#38bdf8" },
+              itemStyle: { color: "#38bdf8" },
+              data: marcapRows.map((r) => r.c005930),
+            },
+            {
+              name: "삼성전자우 (005935)",
+              type: "line",
+              showSymbol: false,
+              lineStyle: { width: 1.5, type: "dashed", color: "#93c5fd" },
+              itemStyle: { color: "#93c5fd" },
+              data: marcapRows.map((r) => r.c005935),
+            },
+            {
+              name: "SK하이닉스 (000660)",
+              type: "line",
+              showSymbol: false,
+              lineStyle: { width: 2, color: "#f59e0b" },
+              itemStyle: { color: "#f59e0b" },
+              data: marcapRows.map((r) => r.c000660),
+            },
+            {
+              name: "SK스퀘어 (402340)",
+              type: "line",
+              showSymbol: false,
+              lineStyle: { width: 1.5, type: "dashed", color: "#fb7185" },
+              itemStyle: { color: "#fb7185" },
+              data: marcapRows.map((r) => r.c402340),
+            },
+          ],
+        });
+
+        statusEl.textContent = `기준일: ${dates[0]} ~ ${last.date} (${marcapRows.length}거래일, 출처: FinanceData/marcap) · 데이터 생성: ${updatedAt}`;
       }
     }
 

@@ -24,6 +24,10 @@ HEADERS = {
 }
 PENSION_GUBUN = "6000"  # 연기금등
 FOREIGN_GUBUN = "9000"  # 외국인
+MARCAP_BASE_URL = "https://raw.githubusercontent.com/FinanceData/marcap/master/data"
+SAMSUNG_CODES = ["005930", "005935"]
+HYNIX_CODES = ["000660", "402340"]
+TARGET_CODES = SAMSUNG_CODES + HYNIX_CODES
 
 
 def _fetch_json(url: str) -> dict | list:
@@ -102,12 +106,68 @@ def fetch_trend_daily(start_date: str) -> dict[str, tuple[float, float]]:
     return daily
 
 
+def fetch_marcap_share(start_date: str) -> list[dict]:
+    """Fetch KOSPI total market cap share (%) of Samsung Electronics & SK Hynix/Square."""
+    import pandas as pd
+
+    start_year = int(start_date[:4])
+    current_year = datetime.date.today().year
+    frames = []
+    for year in range(start_year, current_year + 1):
+        url = f"{MARCAP_BASE_URL}/marcap-{year}.parquet"
+        try:
+            df_y = pd.read_parquet(url, columns=["Date", "Code", "Market", "Marcap"])
+            frames.append(df_y)
+        except Exception as exc:
+            print(f"[WARN] marcap {year} fetch skipped: {exc}")
+
+    if not frames:
+        return []
+
+    df = pd.concat(frames, ignore_index=True)
+    df["Date"] = pd.to_datetime(df["Date"]).dt.strftime("%Y-%m-%d")
+    df = df[(df["Date"] >= start_date) & (df["Market"] == "KOSPI")]
+    if df.empty:
+        return []
+
+    kospi_total = df.groupby("Date")["Marcap"].sum().sort_index()
+    df_target = df[df["Code"].isin(TARGET_CODES)]
+    pivot = (
+        df_target.pivot_table(index="Date", columns="Code", values="Marcap", aggfunc="sum")
+        .reindex(kospi_total.index)
+        .fillna(0.0)
+    )
+    ratio_df = pivot.div(kospi_total, axis=0) * 100.0
+    for code in TARGET_CODES:
+        if code not in ratio_df.columns:
+            ratio_df[code] = 0.0
+
+    rows = []
+    for dt in ratio_df.index:
+        s_val = float(ratio_df.loc[dt, SAMSUNG_CODES].sum())
+        h_val = float(ratio_df.loc[dt, HYNIX_CODES].sum())
+        rows.append(
+            {
+                "date": dt,
+                "kospi_tril": round(float(kospi_total.loc[dt]) / 1e12, 1),
+                "samsung": round(s_val, 2),
+                "hynix_sq": round(h_val, 2),
+                "combined": round(s_val + h_val, 2),
+                "c005930": round(float(ratio_df.loc[dt, "005930"]), 2),
+                "c005935": round(float(ratio_df.loc[dt, "005935"]), 2),
+                "c000660": round(float(ratio_df.loc[dt, "000660"]), 2),
+                "c402340": round(float(ratio_df.loc[dt, "402340"]), 2),
+            }
+        )
+    return rows
+
+
 def build_dataset(start_date: str = DEFAULT_START_DATE) -> dict:
     sox_fetch_start = (
         datetime.date.fromisoformat(start_date) - datetime.timedelta(days=10)
     ).isoformat()
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         f_kospi = pool.submit(
             fetch_index_daily,
             lambda p, s: f"https://m.stock.naver.com/api/index/KOSPI/price?pageSize={s}&page={p}",
@@ -119,9 +179,11 @@ def build_dataset(start_date: str = DEFAULT_START_DATE) -> dict:
             lambda p, s: f"https://api.stock.naver.com/index/.SOX/price?pageSize={s}&page={p}",
             sox_fetch_start,
         )
+        f_marcap = pool.submit(fetch_marcap_share, start_date)
         kospi_map = f_kospi.result()
         trend_map = f_trend.result()
         sox_map = f_sox.result()
+        marcap_rows = f_marcap.result()
 
     common_dates = sorted(set(kospi_map.keys()) & set(trend_map.keys()))
     p_cum = 0.0
@@ -185,6 +247,8 @@ def build_dataset(start_date: str = DEFAULT_START_DATE) -> dict:
         "data": domestic,
         "sox_count": len(sox_rows),
         "sox_data": sox_rows,
+        "marcap_count": len(marcap_rows),
+        "marcap_data": marcap_rows,
     }
 
 
@@ -192,7 +256,10 @@ def main() -> None:
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     dataset = build_dataset(DEFAULT_START_DATE)
     OUTPUT_PATH.write_text(json.dumps(dataset, ensure_ascii=False), encoding="utf-8")
-    print(f"Wrote {dataset['count']} domestic rows and {dataset['sox_count']} SOX rows to {OUTPUT_PATH}")
+    print(
+        f"Wrote {dataset['count']} domestic rows, {dataset['sox_count']} SOX rows, "
+        f"and {dataset['marcap_count']} marcap rows to {OUTPUT_PATH}"
+    )
 
 
 if __name__ == "__main__":

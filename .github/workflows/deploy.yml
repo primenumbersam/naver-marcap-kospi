@@ -32,6 +32,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install Dependencies
+        run: pip install pandas pyarrow
+
       - name: Fetch Naver Stock Data
         run: python fetch_data.py
 
