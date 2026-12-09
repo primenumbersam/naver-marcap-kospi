@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="ko">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,18 +8,22 @@
   <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
   <style>
     :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --border: #334155;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
+      --bg: #171717;
+      --panel: #262626;
+      --border: #404040;
+      --text: #f5f5f5;
+      --muted: #a3a3a3;
       --kospi: #38bdf8;
       --pension: #f59e0b;
       --est: #10b981;
       --foreign: #fb7185;
       --sox: #a78bfa;
     }
-    * { box-sizing: border-box; }
+
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       margin: 0;
       padding: 20px;
@@ -26,10 +31,12 @@
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
     }
+
     .container {
       max-width: 1200px;
       margin: 0 auto;
     }
+
     header {
       display: flex;
       flex-wrap: wrap;
@@ -38,18 +45,22 @@
       gap: 12px;
       margin-bottom: 14px;
     }
+
     h1 {
       margin: 0;
       font-size: 1.25rem;
       font-weight: 600;
     }
+
     .controls {
       display: flex;
       align-items: center;
       gap: 8px;
       font-size: 0.9rem;
     }
-    input[type="date"], button {
+
+    input[type="date"],
+    button {
       background: var(--panel);
       color: var(--text);
       border: 1px solid var(--border);
@@ -57,8 +68,14 @@
       padding: 6px 10px;
       font-size: 0.9rem;
     }
-    button { cursor: pointer; }
-    button:hover { border-color: var(--kospi); }
+
+    button {
+      cursor: pointer;
+    }
+
+    button:hover {
+      border-color: var(--kospi);
+    }
 
     .tabs {
       display: flex;
@@ -68,6 +85,7 @@
       border-bottom: 1px solid var(--border);
       padding-bottom: 10px;
     }
+
     .tab-btn {
       background: transparent;
       color: var(--muted);
@@ -77,6 +95,7 @@
       font-size: 0.9rem;
       font-weight: 500;
     }
+
     .tab-btn.active {
       background: var(--panel);
       color: var(--text);
@@ -89,17 +108,20 @@
       gap: 12px;
       margin-bottom: 16px;
     }
+
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 12px 14px;
     }
+
     .card-label {
       font-size: 0.8rem;
       color: var(--muted);
       margin-bottom: 4px;
     }
+
     .card-value {
       font-size: 1.2rem;
       font-weight: 600;
@@ -113,15 +135,18 @@
       border-radius: 8px;
       padding: 12px;
     }
-    .chart-box + .chart-box {
+
+    .chart-box+.chart-box {
       margin-top: 16px;
     }
+
     .status {
       margin-top: 8px;
       font-size: 0.8rem;
       color: var(--muted);
       text-align: right;
     }
+
     footer {
       margin-top: 20px;
       padding-top: 12px;
@@ -132,6 +157,7 @@
     }
   </style>
 </head>
+
 <body>
   <div class="container">
     <header>
@@ -172,7 +198,7 @@
     <div id="chartTop" class="chart-box"></div>
     <div id="chartBottom" class="chart-box"></div>
     <div class="status" id="status">데이터 불러오는 중...</div>
-    <footer>가공: 동이동순. 데이터원천: N이버</footer>
+    <footer>가공: 동이동순. 데이터원천: N이버, marcap</footer>
   </div>
 
   <script>
@@ -298,9 +324,9 @@
         tooltip: {
           trigger: "axis",
           axisPointer: { type: "cross" },
-          backgroundColor: "#0f172a",
-          borderColor: "#334155",
-          textStyle: { color: "#f1f5f9" },
+          backgroundColor: "#171717",
+          borderColor: "#404040",
+          textStyle: { color: "#f5f5f5" },
           formatter: tooltipFn,
         },
         legend: {
@@ -314,7 +340,7 @@
           data: dates,
           boundaryGap: false,
           axisLine: { lineStyle: { color: "#475569" } },
-          axisLabel: { color: "#94a3b8" },
+          axisLabel: { color: "#a3a3a3" },
         },
         yAxis: [
           {
@@ -322,15 +348,15 @@
             name: leftName,
             scale: true,
             nameTextStyle: { color: leftColor },
-            axisLabel: { color: "#94a3b8", formatter: (v) => fmtNum(v, 0) },
-            splitLine: { lineStyle: { color: "#334155", type: "dashed" } },
+            axisLabel: { color: "#a3a3a3", formatter: (v) => fmtNum(v, 0) },
+            splitLine: { lineStyle: { color: "#404040", type: "dashed" } },
           },
           {
             type: "value",
             name: rightName,
             scale: true,
             nameTextStyle: { color: rightColor },
-            axisLabel: { color: "#94a3b8", formatter: rightFmt },
+            axisLabel: { color: "#a3a3a3", formatter: rightFmt },
             splitLine: { show: false },
           },
         ],
@@ -340,9 +366,9 @@
             type: "slider",
             height: 24,
             bottom: 12,
-            borderColor: "#334155",
+            borderColor: "#404040",
             fillerColor: "rgba(56, 189, 248, 0.15)",
-            textStyle: { color: "#94a3b8" },
+            textStyle: { color: "#a3a3a3" },
           },
         ],
         series: [
@@ -365,13 +391,13 @@
             itemStyle: { color: rightColor },
             ...(areaColor
               ? {
-                  areaStyle: {
-                    color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                      { offset: 0, color: areaColor },
-                      { offset: 1, color: "rgba(0, 0, 0, 0)" },
-                    ]),
-                  },
-                }
+                areaStyle: {
+                  color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                    { offset: 0, color: areaColor },
+                    { offset: 1, color: "rgba(0, 0, 0, 0)" },
+                  ]),
+                },
+              }
               : {}),
           },
         ],
@@ -389,9 +415,9 @@
         },
         tooltip: {
           trigger: "item",
-          backgroundColor: "#0f172a",
-          borderColor: "#334155",
-          textStyle: { color: "#f1f5f9" },
+          backgroundColor: "#171717",
+          borderColor: "#404040",
+          textStyle: { color: "#f5f5f5" },
           formatter: tooltipFn,
         },
         grid: { left: 68, right: 40, top: 52, bottom: 52 },
@@ -400,20 +426,20 @@
           name: xName,
           nameLocation: "middle",
           nameGap: 30,
-          nameTextStyle: { color: "#cbd5e1" },
+          nameTextStyle: { color: "#d4d4d4" },
           scale: true,
           axisLine: { lineStyle: { color: "#475569" } },
-          axisLabel: { color: "#94a3b8", formatter: xFmt },
-          splitLine: { lineStyle: { color: "#334155", type: "dashed" } },
+          axisLabel: { color: "#a3a3a3", formatter: xFmt },
+          splitLine: { lineStyle: { color: "#404040", type: "dashed" } },
         },
         yAxis: {
           type: "value",
           name: yName,
-          nameTextStyle: { color: "#cbd5e1" },
+          nameTextStyle: { color: "#d4d4d4" },
           scale: true,
           axisLine: { lineStyle: { color: "#475569" } },
-          axisLabel: { color: "#94a3b8", formatter: (v) => `${fmtNum(v, 1)}%` },
-          splitLine: { lineStyle: { color: "#334155", type: "dashed" } },
+          axisLabel: { color: "#a3a3a3", formatter: (v) => `${fmtNum(v, 1)}%` },
+          splitLine: { lineStyle: { color: "#404040", type: "dashed" } },
         },
         series: [
           {
@@ -485,7 +511,7 @@
                 `<div style="font-weight:600;margin-bottom:4px;">${dates[idx]}</div>`,
                 `<div><span style="color:#38bdf8;">●</span> KOSPI: <b>${fmtNum(kospi[idx], 2)}</b></div>`,
                 `<div><span style="color:#f59e0b;">●</span> 연기금등 누적: <b>${fmtSignedEok(pCum[idx])}</b></div>`,
-                `<div style="color:#94a3b8;margin-top:2px;">당일 순매수: ${fmtSignedEok(pDaily[idx])}</div>`,
+                `<div style="color:#a3a3a3;margin-top:2px;">당일 순매수: ${fmtSignedEok(pDaily[idx])}</div>`,
               ].join("");
             },
           }),
@@ -507,7 +533,7 @@
                 `<div style="font-weight:600;margin-bottom:4px;">${dates[idx]}</div>`,
                 `<div><span style="color:#38bdf8;">●</span> KOSPI: <b>${fmtNum(kospi[idx], 2)}</b></div>`,
                 `<div><span style="color:#10b981;">●</span> 연기금등 누적 수익률(추정): <b>${fmtSignedPct(pRet[idx])}</b></div>`,
-                `<div style="color:#94a3b8;margin-top:2px;">추정 평가손익: ${fmtSignedEok(pPnl[idx])}</div>`,
+                `<div style="color:#a3a3a3;margin-top:2px;">추정 평가손익: ${fmtSignedEok(pPnl[idx])}</div>`,
               ].join("");
             },
           }),
@@ -569,7 +595,7 @@
                 `<div style="font-weight:600;margin-bottom:4px;">${dates[idx]}</div>`,
                 `<div><span style="color:#38bdf8;">●</span> KOSPI: <b>${fmtNum(kospi[idx], 2)}</b></div>`,
                 `<div><span style="color:#fb7185;">●</span> 외국인 누적: <b>${fmtSignedEok(fCum[idx])}</b></div>`,
-                `<div style="color:#94a3b8;margin-top:2px;">당일 순매수: ${fmtSignedEok(fDaily[idx])}</div>`,
+                `<div style="color:#a3a3a3;margin-top:2px;">당일 순매수: ${fmtSignedEok(fDaily[idx])}</div>`,
               ].join("");
             },
           }),
@@ -589,7 +615,7 @@
               return [
                 `<div style="font-weight:600;margin-bottom:4px;">${d}</div>`,
                 `<div>외국인 순매수 (Robust): <b>${fmtSigned(xVal, 2)}</b></div>`,
-                `<div style="color:#94a3b8;">외국인 순매수 (원값): ${fmtSignedEok(rawEok)}</div>`,
+                `<div style="color:#a3a3a3;">외국인 순매수 (원값): ${fmtSignedEok(rawEok)}</div>`,
                 `<div>KOSPI Daily Return: <b>${fmtSignedPct(yVal)}</b></div>`,
               ].join("");
             },
@@ -699,9 +725,9 @@
           tooltip: {
             trigger: "axis",
             axisPointer: { type: "cross" },
-            backgroundColor: "#0f172a",
-            borderColor: "#334155",
-            textStyle: { color: "#f1f5f9" },
+            backgroundColor: "#171717",
+            borderColor: "#404040",
+            textStyle: { color: "#f5f5f5" },
             valueFormatter: (v) => `${fmtNum(v, 2)}%`,
           },
           legend: {
@@ -715,16 +741,16 @@
             data: dates,
             boundaryGap: false,
             axisLine: { lineStyle: { color: "#475569" } },
-            axisLabel: { color: "#94a3b8" },
+            axisLabel: { color: "#a3a3a3" },
           },
           yAxis: {
             type: "value",
-            axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` },
+            axisLabel: { color: "#a3a3a3", formatter: (v) => `${v}%` },
             splitLine: { lineStyle: { color: "rgba(148,163,184,0.12)" } },
           },
           dataZoom: [
             { type: "inside", start: 0, end: 100 },
-            { type: "slider", height: 22, bottom: 10, borderColor: "#334155", textStyle: { color: "#94a3b8" } },
+            { type: "slider", height: 22, bottom: 10, borderColor: "#404040", textStyle: { color: "#a3a3a3" } },
           ],
           series: [
             {
@@ -766,9 +792,9 @@
           tooltip: {
             trigger: "axis",
             axisPointer: { type: "cross" },
-            backgroundColor: "#0f172a",
-            borderColor: "#334155",
-            textStyle: { color: "#f1f5f9" },
+            backgroundColor: "#171717",
+            borderColor: "#404040",
+            textStyle: { color: "#f5f5f5" },
             valueFormatter: (v) => `${fmtNum(v, 2)}%`,
           },
           legend: {
@@ -782,16 +808,16 @@
             data: dates,
             boundaryGap: false,
             axisLine: { lineStyle: { color: "#475569" } },
-            axisLabel: { color: "#94a3b8" },
+            axisLabel: { color: "#a3a3a3" },
           },
           yAxis: {
             type: "value",
-            axisLabel: { color: "#94a3b8", formatter: (v) => `${v}%` },
+            axisLabel: { color: "#a3a3a3", formatter: (v) => `${v}%` },
             splitLine: { lineStyle: { color: "rgba(148,163,184,0.12)" } },
           },
           dataZoom: [
             { type: "inside", start: 0, end: 100 },
-            { type: "slider", height: 22, bottom: 10, borderColor: "#334155", textStyle: { color: "#94a3b8" } },
+            { type: "slider", height: 22, bottom: 10, borderColor: "#404040", textStyle: { color: "#a3a3a3" } },
           ],
           series: [
             {
@@ -836,7 +862,7 @@
     async function loadData() {
       if (!cachedPayload) {
         statusEl.textContent = "정적 데이터 불러오는 중...";
-        const loadingOpt = { text: "로딩 중...", color: "#38bdf8", textColor: "#f1f5f9", maskColor: "rgba(15,23,42,0.6)" };
+        const loadingOpt = { text: "로딩 중...", color: "#38bdf8", textColor: "#f5f5f5", maskColor: "rgba(23,23,23,0.6)" };
         chartTop.showLoading(loadingOpt);
         chartBottom.showLoading(loadingOpt);
         try {
@@ -874,4 +900,5 @@
     loadData();
   </script>
 </body>
+
 </html>

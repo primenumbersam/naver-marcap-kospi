@@ -24,7 +24,8 @@ HEADERS = {
 }
 PENSION_GUBUN = "6000"  # 연기금등
 FOREIGN_GUBUN = "9000"  # 외국인
-MARCAP_BASE_URL = "https://raw.githubusercontent.com/FinanceData/marcap/master/data"
+MARCAP_CACHE_URL = "https://raw.githubusercontent.com/FinanceData/fdr_krx_data_cache/master/data/listing/krx"
+MARCAP_CACHE_MIN_DATE = "2026-03-08"
 SAMSUNG_CODES = ["005930", "005935"]
 HYNIX_CODES = ["000660", "402340"]
 TARGET_CODES = SAMSUNG_CODES + HYNIX_CODES
@@ -106,60 +107,77 @@ def fetch_trend_daily(start_date: str) -> dict[str, tuple[float, float]]:
     return daily
 
 
-def fetch_marcap_share(start_date: str) -> list[dict]:
-    """Fetch KOSPI total market cap share (%) of Samsung Electronics & SK Hynix/Square."""
+def _load_existing_marcap(start_date: str) -> dict[str, dict]:
+    """Load previously saved marcap_data from OUTPUT_PATH as seed for historical dates."""
+    if not OUTPUT_PATH.exists():
+        return {}
+    try:
+        payload = json.loads(OUTPUT_PATH.read_text(encoding="utf-8"))
+        rows = payload.get("marcap_data", [])
+        return {
+            row["date"]: row
+            for row in rows
+            if isinstance(row, dict) and row.get("date", "") >= start_date
+        }
+    except Exception as exc:
+        print(f"[WARN] existing marcap seed load skipped: {exc}")
+        return {}
+
+
+def _fetch_marcap_day(dt: str) -> dict | None:
+    """Fetch a single trading day's KOSPI market cap shares from fdr_krx_data_cache."""
     import pandas as pd
 
-    start_year = int(start_date[:4])
-    current_year = datetime.date.today().year
-    frames = []
-    for year in range(start_year, current_year + 1):
-        url = f"{MARCAP_BASE_URL}/marcap-{year}.parquet"
-        try:
-            df_y = pd.read_parquet(url, columns=["Date", "Code", "Market", "Marcap"])
-            frames.append(df_y)
-        except Exception as exc:
-            print(f"[WARN] marcap {year} fetch skipped: {exc}")
+    url = f"{MARCAP_CACHE_URL}/{dt}.csv"
+    try:
+        df = pd.read_csv(url, usecols=["Code", "Market", "Marcap"], dtype={"Code": str})
+    except Exception as exc:
+        print(f"[WARN] marcap {dt} fetch skipped: {exc}")
+        return None
 
-    if not frames:
-        return []
-
-    df = pd.concat(frames, ignore_index=True)
-    df["Date"] = pd.to_datetime(df["Date"]).dt.strftime("%Y-%m-%d")
-    df = df[(df["Date"] >= start_date) & (df["Market"] == "KOSPI")]
+    df = df[df["Market"] == "KOSPI"].copy()
     if df.empty:
-        return []
+        return None
 
-    kospi_total = df.groupby("Date")["Marcap"].sum().sort_index()
-    df_target = df[df["Code"].isin(TARGET_CODES)]
-    pivot = (
-        df_target.pivot_table(index="Date", columns="Code", values="Marcap", aggfunc="sum")
-        .reindex(kospi_total.index)
-        .fillna(0.0)
-    )
-    ratio_df = pivot.div(kospi_total, axis=0) * 100.0
-    for code in TARGET_CODES:
-        if code not in ratio_df.columns:
-            ratio_df[code] = 0.0
+    df["Code"] = df["Code"].astype(str).str.strip().str.zfill(6)
+    df["Marcap"] = pd.to_numeric(df["Marcap"], errors="coerce").fillna(0.0)
+    kospi_total = float(df["Marcap"].sum())
+    if kospi_total <= 0.0:
+        return None
 
-    rows = []
-    for dt in ratio_df.index:
-        s_val = float(ratio_df.loc[dt, SAMSUNG_CODES].sum())
-        h_val = float(ratio_df.loc[dt, HYNIX_CODES].sum())
-        rows.append(
-            {
-                "date": dt,
-                "kospi_tril": round(float(kospi_total.loc[dt]) / 1e12, 1),
-                "samsung": round(s_val, 2),
-                "hynix_sq": round(h_val, 2),
-                "combined": round(s_val + h_val, 2),
-                "c005930": round(float(ratio_df.loc[dt, "005930"]), 2),
-                "c005935": round(float(ratio_df.loc[dt, "005935"]), 2),
-                "c000660": round(float(ratio_df.loc[dt, "000660"]), 2),
-                "c402340": round(float(ratio_df.loc[dt, "402340"]), 2),
-            }
-        )
-    return rows
+    by_code = df[df["Code"].isin(TARGET_CODES)].groupby("Code")["Marcap"].sum()
+    pct = {code: float(by_code.get(code, 0.0)) / kospi_total * 100.0 for code in TARGET_CODES}
+    s_val = sum(pct[c] for c in SAMSUNG_CODES)
+    h_val = sum(pct[c] for c in HYNIX_CODES)
+
+    return {
+        "date": dt,
+        "kospi_tril": round(kospi_total / 1e12, 1),
+        "samsung": round(s_val, 2),
+        "hynix_sq": round(h_val, 2),
+        "combined": round(s_val + h_val, 2),
+        "c005930": round(pct["005930"], 2),
+        "c005935": round(pct["005935"], 2),
+        "c000660": round(pct["000660"], 2),
+        "c402340": round(pct["402340"], 2),
+    }
+
+
+def fetch_marcap_share(start_date: str, target_dates: list[str] | None = None) -> list[dict]:
+    """Build KOSPI market cap share (%) series from saved seed + fdr_krx_data_cache daily CSVs."""
+    by_date = _load_existing_marcap(start_date)
+    candidates = target_dates if target_dates is not None else [datetime.date.today().isoformat()]
+    missing_dates = [
+        dt for dt in candidates if dt >= MARCAP_CACHE_MIN_DATE and dt not in by_date
+    ]
+
+    if missing_dates:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for row in pool.map(_fetch_marcap_day, missing_dates):
+                if row is not None:
+                    by_date[row["date"]] = row
+
+    return [by_date[dt] for dt in sorted(by_date.keys())]
 
 
 def build_dataset(start_date: str = DEFAULT_START_DATE) -> dict:
@@ -167,7 +185,7 @@ def build_dataset(start_date: str = DEFAULT_START_DATE) -> dict:
         datetime.date.fromisoformat(start_date) - datetime.timedelta(days=10)
     ).isoformat()
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         f_kospi = pool.submit(
             fetch_index_daily,
             lambda p, s: f"https://m.stock.naver.com/api/index/KOSPI/price?pageSize={s}&page={p}",
@@ -179,11 +197,12 @@ def build_dataset(start_date: str = DEFAULT_START_DATE) -> dict:
             lambda p, s: f"https://api.stock.naver.com/index/.SOX/price?pageSize={s}&page={p}",
             sox_fetch_start,
         )
-        f_marcap = pool.submit(fetch_marcap_share, start_date)
         kospi_map = f_kospi.result()
         trend_map = f_trend.result()
         sox_map = f_sox.result()
-        marcap_rows = f_marcap.result()
+
+    kospi_dates = sorted(kospi_map.keys())
+    marcap_rows = fetch_marcap_share(start_date, kospi_dates)
 
     common_dates = sorted(set(kospi_map.keys()) & set(trend_map.keys()))
     p_cum = 0.0
@@ -222,7 +241,6 @@ def build_dataset(start_date: str = DEFAULT_START_DATE) -> dict:
         )
 
     # Pair each KOSPI trading day with the most recent US SOX close strictly prior (US date < KR date)
-    kospi_dates = sorted(kospi_map.keys())
     sox_dates = sorted(sox_map.keys())
     sox_rows = []
     s_idx = 0
